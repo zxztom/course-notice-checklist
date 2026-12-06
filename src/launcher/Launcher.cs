@@ -17,6 +17,7 @@ using Microsoft.Win32;
 internal static class Launcher
 {
     private const string AppName = "CampusClassChecklist";
+    private const int RequiredVersion = 4;
 
     [STAThread]
     private static int Main(string[] args)
@@ -24,6 +25,7 @@ internal static class Launcher
         bool background = args.Length == 1 && args[0] == "--background";
         bool interactive = args.Length == 0;
         try {
+            if (args.Length == 1 && args[0] == "--reminder") return ReminderPopup.Run();
             if (args.Length == 1 && (args[0] == "--autostart-on" || args[0] == "--autostart-off")) {
                 SetAutostart(args[0] == "--autostart-on");
                 return 0;
@@ -72,7 +74,10 @@ internal static class Launcher
     {
         int port = new Uri(url).Port;
         if (!CanBind(port)) {
-            if (IsInboxReady(url)) return;
+            int version = ServiceVersion(url);
+            if (version >= RequiredVersion) return;
+            if (version > 0)
+                throw new InvalidOperationException("旧版课讯清单仍在运行。请在旧版设置里点「退出本次后台」，再打开新版。");
             throw new InvalidOperationException("本地端口已被其他服务占用，或收件箱暂时没有响应。");
         }
         string directory = AppDomain.CurrentDomain.BaseDirectory;
@@ -96,7 +101,7 @@ internal static class Launcher
             var wait = Stopwatch.StartNew();
             do {
                 Thread.Sleep(150);
-                if (IsInboxReady(url)) return;
+                if (ServiceVersion(url) >= RequiredVersion) return;
                 if (child.HasExited)
                     throw new InvalidOperationException("收件箱服务启动后退出。请检查目录和 Python 运行环境。");
             } while (wait.Elapsed < TimeSpan.FromSeconds(12));
@@ -120,7 +125,7 @@ internal static class Launcher
         }
     }
 
-    private static bool IsInboxReady(string url)
+    private static int ServiceVersion(string url)
     {
         var request = (HttpWebRequest)WebRequest.Create(url + "health");
         request.Proxy = null;
@@ -131,22 +136,22 @@ internal static class Launcher
             using (var response = (HttpWebResponse)request.GetResponse())
             using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8)) {
                 if (response.StatusCode != HttpStatusCode.OK || response.ContentLength > 4096)
-                    return false;
+                    return 0;
                 char[] buf = new char[4097];
                 int count = reader.ReadBlock(buf, 0, buf.Length);
-                if (count == buf.Length) return false;
+                if (count == buf.Length) return 0;
                 var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
                     new string(buf, 0, count));
                 object app, version;
                 return data != null && data.TryGetValue("app", out app) && AppName.Equals(app)
-                    && data.TryGetValue("version", out version) && version is int && (int)version >= 1;
+                    && data.TryGetValue("version", out version) && version is int ? (int)version : 0;
             }
         } catch (WebException ex) {
             if (ex.Response != null) ex.Response.Close();
-            return false;
-        } catch (ArgumentException) { return false; }
-          catch (InvalidOperationException) { return false; }
-          catch (IOException) { return false; }
+            return 0;
+        } catch (ArgumentException) { return 0; }
+          catch (InvalidOperationException) { return 0; }
+          catch (IOException) { return 0; }
     }
 
     private static string FindPython()
