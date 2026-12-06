@@ -1,0 +1,10 @@
+/work/
+/outputs/
+__pycache__/
+*.py[cod]
+*.exe
+*.dll
+*.sqlite3*
+*.key
+.env
+.env.*
