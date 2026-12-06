@@ -123,13 +123,13 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def complete(config, data):
+def complete(config, data, *, system_prompt=SYSTEM_PROMPT):
     endpoint=config.base_url+'/chat/completions'
     key=config.key()
     headers={'Content-Type':'application/json','Accept':'application/json'}
     if key:
         headers['Authorization']='Bearer '+key
-    messages=[{'role':'system','content':SYSTEM_PROMPT},
+    messages=[{'role':'system','content':system_prompt},
               {'role':'user','content':json.dumps(data,ensure_ascii=False)}]
     request=Request(endpoint,headers=headers,method='POST',data=json.dumps({'model':config.model,'messages':messages}).encode('utf-8'))
     client=build_opener(ProxyHandler({}),NoRedirect())
@@ -157,7 +157,7 @@ def complete(config, data):
         raise ProviderError('模型的回复不是清单 JSON。请换一个支持指令和 JSON 输出的模型。') from None
 
 
-def verify(config):
-    output=complete(config,PROBE)
+def verify(config, *, system_prompt=SYSTEM_PROMPT):
+    output=complete(config,PROBE,system_prompt=system_prompt)
     if not any(isinstance(item,dict) and item.get('title') and item.get('evidenceIds')==[1] for item in output):
         raise ProviderError('模型已响应，但未汇总测试通知。请检查模型是否支持 JSON 输出。')
