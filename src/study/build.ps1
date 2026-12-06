@@ -27,11 +27,12 @@ if (@($members | Where-Object { -not (Test-Path -LiteralPath (Join-Path $PSScrip
 }
 $framework=Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
 $extract=Join-Path (Split-Path $PSScriptRoot -Parent) 'extension\extract.js'
+$passwordLogin=Join-Path $PSScriptRoot 'password-login.js'
 $icon=Join-Path (Split-Path $PSScriptRoot -Parent) 'web\icon.ico'
-$argsRef=@('System.Drawing.dll','System.Windows.Forms.dll','System.Net.Http.dll','System.Web.Extensions.dll') |
+$argsRef=@('System.Drawing.dll','System.Windows.Forms.dll','System.Net.Http.dll','System.Web.Extensions.dll','System.Security.dll') |
     ForEach-Object { '/r:'+(Join-Path $framework $_) }
 $argsWeb=@('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll') |
     ForEach-Object { '/r:'+(Join-Path $PSScriptRoot $_) }
 $sources=@(Get-ChildItem -File -LiteralPath $PSScriptRoot -Filter '*.cs' | ForEach-Object FullName)
-& (Join-Path $framework 'csc.exe') /nologo /optimize+ /target:winexe /platform:x64 $argsRef $argsWeb "/win32icon:$icon" "/resource:$extract,extract.js" ("/out:"+(Join-Path $PSScriptRoot 'StudyInbox.exe')) $sources
+& (Join-Path $framework 'csc.exe') /nologo /optimize+ /target:winexe /platform:x64 $argsRef $argsWeb "/win32icon:$icon" "/resource:$extract,extract.js" "/resource:$passwordLogin,password-login.js" ("/out:"+(Join-Path $PSScriptRoot 'StudyInbox.exe')) $sources
 if($LASTEXITCODE -ne 0) { throw 'StudyInbox build failed.' }
