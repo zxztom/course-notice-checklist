@@ -27,6 +27,7 @@ from feed_query import get_feed
 import ai_checklist
 import checklist
 import provider
+import reminders
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("NOTIFY_INBOX_DATA") or (Path(os.environ["LOCALAPPDATA"]) / "CampusClassChecklist"))
@@ -37,6 +38,11 @@ FLAGS = re.compile(r"截止|更正|延期|取消|改期|作业|测验|考试|缴
 SOURCE_NAMES = {"wechat", "chaoxing"}
 POLL_LOCK = threading.Lock()
 REVIEW_LOCK = threading.Lock()
+REMINDER_POPUP = threading.Lock()
+REMINDER_WAKE = threading.Event()
+STUDY_LOCK = threading.Lock()
+STUDY_SHUTDOWN = threading.Event()
+STUDY_PROCESS = None
 POLL_PERIOD_SECONDS = 60 * 60
 
 def now():
@@ -135,6 +141,7 @@ def init():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_entries_group ON entries(source,group_name,received)")
         checklist.ensure_schema(conn)
         ai_checklist.ensure_schema(conn)
+        reminders.ensure_schema(conn)
         conn.execute("INSERT OR IGNORE INTO settings VALUES('token',?)",(secrets.token_urlsafe(32),))
         key_file = DATA/"pairing.key"
         pairing = conn.execute("SELECT value FROM settings WHERE key='token'").fetchone()[0]
@@ -281,6 +288,38 @@ def run_review_worker():
 def check_and_review():
     poll()
     review()
+    REMINDER_WAKE.set()
+
+
+def desktop_popup(items, *, more=0, test=False):
+    if not REMINDER_POPUP.acquire(blocking=False):
+        return 4
+    try:
+        payload=json.dumps({'items':items,'more':more,'test':test},ensure_ascii=False).encode('utf-8')
+        result=subprocess.run([str(ROOT/'课讯清单.exe'),'--reminder'],input=payload,stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL,creationflags=NO_WINDOW,timeout=24)
+        return result.returncode
+    except (OSError,subprocess.SubprocessError):
+        return 1
+    finally:
+        REMINDER_POPUP.release()
+
+
+def run_reminder_worker():
+    while True:
+        REMINDER_WAKE.clear()
+        try:
+            moment=datetime.now(checklist.CAMPUS_TZ)
+            with db() as conn:
+                due=reminders.ready(conn,moment)
+            if due:
+                items=[{'title':title,'when':display} for _,_,_,_,title,display in due[:3]]
+                if desktop_popup(items,more=max(0,len(due)-3))==0:
+                    with db() as conn:
+                        reminders.mark_delivered(conn,due,moment)
+        except (ValueError,sqlite3.Error):
+            pass
+        REMINDER_WAKE.wait(30)
 
 
 def paired(conn, value):
@@ -302,12 +341,32 @@ def observe_time(item):
     return shown.strip(),stamp.isoformat(timespec="seconds")
 
 def study_command(command):
+    global STUDY_PROCESS
     exe=ROOT/"study"/"StudyInbox.exe"
     if not exe.is_file():
         return False
-    subprocess.Popen([str(exe),command],cwd=exe.parent,stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=NO_WINDOW)
+    with STUDY_LOCK:
+        active=STUDY_PROCESS is not None and STUDY_PROCESS.poll() is None
+        starting=command in ("--connect","--background")
+        if starting and STUDY_SHUTDOWN.is_set():
+            return False
+        if command=="--background" and active:
+            return True
+        process=subprocess.Popen([str(exe),command],cwd=exe.parent,stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=NO_WINDOW)
+        if starting and not active:
+            STUDY_PROCESS=process
     return True
+
+
+def run_study_worker():
+    while not STUDY_SHUTDOWN.is_set():
+        if (DATA/"study.enabled").is_file():
+            try:
+                study_command("--background")
+            except OSError:
+                pass
+        STUDY_SHUTDOWN.wait(30)
 
 def autostart():
     try:
@@ -371,7 +430,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403,{})
         path=urlparse(self.path).path
         if path=="/health":
-            return self.reply(200,{"app":"CampusClassChecklist","version":1})
+            return self.reply(200,{"app":"CampusClassChecklist","version":4})
         files={"/":("index.html","text/html"),"/app.css":("app.css","text/css"),"/app.js":("app.js","application/javascript"),
                "/icon.ico":("icon.ico","image/x-icon"),"/icon.png":("icon.png","image/png"),
                "/favicon.ico":("icon.ico","image/x-icon")}
@@ -388,10 +447,11 @@ class Handler(BaseHTTPRequestHandler):
                 groups=group_states(conn)
                 review=ai_checklist.status(conn)
                 settings=provider.load(conn).public()
+                desktop_reminders=reminders.enabled(conn)
                 count=conn.execute("SELECT count(*) FROM entries").fetchone()[0]
             return self.reply(200,{"groups":groups,"channels":channels,"entries":entries,"total":total,"archiveCount":count,
                 "time":now(),"autostart":autostart(),"studyAvailable":(ROOT/"study"/"StudyInbox.exe").is_file(),
-                "aiReview":review,"provider":settings})
+                "aiReview":review,"provider":settings,"desktopReminders":desktop_reminders})
         if path=="/api/checklist":
             params={key:v[-1] for key,v in parse_qs(urlparse(self.path).query).items()}
             page=params.get("page","1")
@@ -400,6 +460,10 @@ class Handler(BaseHTTPRequestHandler):
                 result=checklist.get_items(conn,state=params.get("view","open"),kind=params.get("kind","all"),
                     group=params.get("group",""),source=params.get("source","all"),q=params.get("q",""),page=max(1,page),
                     study_related=params.get("studyRelated")=="1")
+                if reminders.enabled(conn):
+                    moment=datetime.now(checklist.CAMPUS_TZ)
+                    for item in result['items']:
+                        item['nextReminder']=reminders.next_notice(conn,item,moment)
             return self.reply(200,result)
         return self.reply(404,{})
 
@@ -483,11 +547,37 @@ class Handler(BaseHTTPRequestHandler):
                 state(conn,'ai','off','接口和密钥已清除。')
             return self.reply(200,{"ok":True})
         if path=="/api/checklist/done":
-            if type(payload.get("id")) is not int or type(payload.get("done")) is not bool:
+            revision=payload.get('revision')
+            if (type(payload.get("id")) is not int or type(payload.get("done")) is not bool or
+                (revision is not None and type(revision) is not int)):
                 return self.reply(400,{})
             with db() as conn:
-                changed=checklist.set_done(conn,payload["id"],payload["done"])
+                changed=checklist.set_done(conn,payload["id"],payload["done"],revision)
+            if not changed and revision is not None:
+                return self.reply(409,{"error":"清单有变更，请查看最新安排。"})
+            REMINDER_WAKE.set()
             return self.reply(200 if changed else 404,{"ok":bool(changed)})
+        if path=="/api/checklist/acknowledge":
+            if type(payload.get('id')) is not int or type(payload.get('revision')) is not int:
+                return self.reply(400,{})
+            with db() as conn:
+                changed=checklist.acknowledge(conn,payload['id'],payload['revision'])
+            if not changed:
+                return self.reply(409,{"error":"安排又有变化，请核对最新通知。"})
+            return self.reply(200,{"ok":True})
+        if path=="/api/reminders":
+            if type(payload.get('enabled')) is not bool:
+                return self.reply(400,{})
+            with db() as conn:
+                reminders.set_enabled(conn,payload['enabled'])
+            REMINDER_WAKE.set()
+            return self.reply(200,{"ok":True})
+        if path=="/api/reminders/test":
+            result=desktop_popup([{'title':'课程提醒示例','when':'测试提醒 · 可以关闭或点击「查看清单」'}],test=True)
+            if result==0:
+                return self.reply(200,{"ok":True})
+            error={3:'请在 Windows 桌面解锁时测试。',4:'桌面上已有一条提醒，请关闭后再试。'}.get(result,'未能显示提醒，请确认使用新版课讯清单启动。')
+            return self.reply(503,{"error":error})
         if path=="/api/done":
             if type(payload.get("id")) is not int or type(payload.get("done")) is not bool:
                 return self.reply(400,{})
@@ -519,6 +609,7 @@ class Handler(BaseHTTPRequestHandler):
                 available=False
             return self.reply(202 if available else 503,{"ok":available})
         if path=="/api/stop":
+            STUDY_SHUTDOWN.set()
             try:
                 study_command("--stop")
             except OSError:
@@ -537,12 +628,10 @@ def main():
     except OSError:
         return 1
     init()
-    try:
-        study_command("--background")
-    except OSError:
-        pass
+    threading.Thread(target=run_study_worker,daemon=True).start()
     threading.Thread(target=run_worker,daemon=True).start()
     threading.Thread(target=run_review_worker,daemon=True).start()
+    threading.Thread(target=run_reminder_worker,daemon=True).start()
     if not args.headless:
         ticket=secrets.token_hex(32)
         (DATA/"open-tickets"/ticket).touch(exist_ok=False)

@@ -1,8 +1,11 @@
 """Storage and queries for the user's checkable items."""
-from datetime import date
+import re
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 PAGE_SIZE = 40
+CAMPUS_TZ = timezone(timedelta(hours=8))
+CLOCK = re.compile(r"(?<![\d:])(?:(上午|中午|下午|晚上|凌晨)\s*)?([01]?\d|2[0-3])[:：]([0-5]\d)(?!\d)")
 
 
 def ensure_schema(conn):
@@ -13,16 +16,51 @@ def ensure_schema(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS checklist_refs(
         item_id INTEGER NOT NULL, entry_id INTEGER NOT NULL, PRIMARY KEY(item_id,entry_id))""")
     conn.execute("CREATE INDEX IF NOT EXISTS ck_refs_entry ON checklist_refs(entry_id,item_id)")
+    columns={row[1] for row in conn.execute("PRAGMA table_info(checklist_items)")}
+    for name,definition in {
+        'clock': "TEXT NOT NULL DEFAULT ''", 'location': "TEXT NOT NULL DEFAULT ''",
+        'previous_schedule': "TEXT NOT NULL DEFAULT ''", 'change_kind': "TEXT NOT NULL DEFAULT ''",
+        'cancelled': 'INTEGER NOT NULL DEFAULT 0', 'needs_review': 'INTEGER NOT NULL DEFAULT 0',
+        'revision': 'INTEGER NOT NULL DEFAULT 0', 'completed_at': "TEXT NOT NULL DEFAULT ''",
+    }.items():
+        if name not in columns:
+            conn.execute(f"ALTER TABLE checklist_items ADD COLUMN {name} {definition}")
+    if 'clock' not in columns:
+        rows=conn.execute("SELECT id,schedule FROM checklist_items WHERE day<>''").fetchall()
+        conn.executemany("UPDATE checklist_items SET clock=? WHERE id=?",
+                         [(clock_from_display(schedule),item_id) for item_id,schedule in rows])
     conn.execute("""CREATE TRIGGER IF NOT EXISTS ck_entries_delete AFTER DELETE ON entries
         BEGIN DELETE FROM checklist_refs WHERE entry_id=OLD.id; END""")
 
 
-def set_done(conn, id, done):
+def set_done(conn, id, done, revision=None):
     if type(id) is not int or type(done) is not bool:
         return False
-    changed=conn.execute("""UPDATE checklist_items SET done=?,touched=1 WHERE id=?
-                         AND EXISTS(SELECT 1 FROM checklist_refs WHERE item_id=checklist_items.id)""",(int(done),id))
+    changed=conn.execute("""UPDATE checklist_items SET done=?,touched=1,needs_review=0,
+                         completed_at=CASE WHEN ?=0 THEN '' WHEN done=1 THEN completed_at ELSE ? END WHERE id=?
+                         AND (? IS NULL OR revision=?)
+                         AND EXISTS(SELECT 1 FROM checklist_refs WHERE item_id=checklist_items.id)""",
+                         (int(done),int(done),datetime.now(CAMPUS_TZ).isoformat(timespec='seconds'),id,revision,revision))
     return bool(changed.rowcount)
+
+
+def acknowledge(conn, id, revision):
+    changed=conn.execute("UPDATE checklist_items SET needs_review=0 WHERE id=? AND needs_review=1 AND revision=?",
+                         (id,revision))
+    return bool(changed.rowcount)
+
+
+def clock_from_display(schedule):
+    matches=CLOCK.findall(schedule)
+    if len(matches)!=1:
+        return ''
+    period,hour,minute=matches[0]
+    hour=int(hour)
+    if period in ('下午','晚上','中午') and 1<=hour<=11:
+        hour+=12
+    elif period in ('凌晨','上午') and hour==12:
+        hour=0
+    return f'{hour:02d}:{minute}'
 
 
 def good_link(link):
@@ -51,7 +89,10 @@ def get_items(conn, *, state="open", kind="all", group="", source="all", q="", p
     """Read one page of tasks. Evidence filter determines which tasks are in scope."""
     if isinstance(today,date):
         today=today.isoformat()
-    current=today or date.today().isoformat()
+    moment=datetime.now(CAMPUS_TZ)
+    current=today or moment.date().isoformat()
+    current_date=date.fromisoformat(current)
+    week=(current_date+timedelta(days=7)).isoformat()
     try:
         page=max(1,min(10000000,int(page)))
     except (ValueError,TypeError):
@@ -76,28 +117,40 @@ def get_items(conn, *, state="open", kind="all", group="", source="all", q="", p
     counts=dict.fromkeys(["open","done","action","conditional","info"],0)
     conn.execute("SAVEPOINT read_checklist")
     try:
-        for row_kind,done,n in conn.execute("SELECT kind,done,count(*) FROM checklist_items t WHERE "+scoped+" GROUP BY kind,done",args):
-            counts["done" if done else "open"]+=n
-            if not done:
+        for row_kind,done,review,n in conn.execute("SELECT kind,done,needs_review,count(*) FROM checklist_items t WHERE "+scoped+" GROUP BY kind,done,needs_review",args):
+            if done:
+                counts['done']+=n
+            if not done or review:
+                counts['open']+=n
                 counts[row_kind]+=n
         filters=scoped
-        if state in ("open","done"):
-            filters+=" AND t.done=?"
-            args.append(int(state=="done"))
+        if state=="open":
+            filters+=" AND (t.done=0 OR t.needs_review=1)"
+        elif state=="done":
+            filters+=" AND t.done=1"
         if kind in ("action","conditional","info"):
             filters+=" AND t.kind=?"
             args.append(kind)
         total=conn.execute("SELECT count(*) FROM checklist_items t WHERE "+filters,args).fetchone()[0]
-        query="""SELECT t.id,t.title,t.detail,t.kind,t.condition,t.schedule,t.day,t.date_role,t.done FROM checklist_items t WHERE """+filters+"""
-            ORDER BY t.done,
-                CASE t.kind WHEN 'info' THEN 2 WHEN 'conditional' THEN 1 ELSE 0 END,
-                CASE WHEN t.day='' THEN 1 WHEN t.day<? AND t.date_role IN ('event','start') THEN 2 ELSE 0 END,
-                t.day, t.id LIMIT ? OFFSET ?"""
-        rows=conn.execute(query,[*args,current,PAGE_SIZE,PAGE_SIZE*(page-1)]).fetchall()
+        query="""WITH calendar(today,week,tick) AS (SELECT ?,?,?)
+            SELECT t.id,t.title,t.detail,t.kind,t.condition,t.schedule,t.day,t.date_role,t.done,t.clock,t.location,
+                   t.previous_schedule,t.change_kind,t.cancelled,t.needs_review,t.revision,
+                   CASE WHEN t.needs_review=1 THEN 0 WHEN t.cancelled=1 THEN 7 WHEN t.kind='info' THEN 6
+                        WHEN t.day='' THEN 5
+                        WHEN t.day<calendar.today OR (t.day=calendar.today AND t.date_role='due' AND t.clock<>'' AND t.clock<=calendar.tick) THEN 2
+                        WHEN t.day=calendar.today THEN 1 WHEN t.day<=calendar.week THEN 3 ELSE 4 END AS bucket
+            FROM checklist_items t CROSS JOIN calendar WHERE """+filters
+        query+=(" ORDER BY t.completed_at DESC,t.id DESC" if state=='done' else
+                " ORDER BY bucket,t.day,CASE WHEN t.clock='' THEN '24:00' ELSE t.clock END,t.id DESC")
+        query+=" LIMIT ? OFFSET ?"
+        tick=moment.strftime('%H:%M') if current==moment.date().isoformat() else '00:00'
+        rows=conn.execute(query,[current,week,tick,*args,PAGE_SIZE,PAGE_SIZE*(page-1)]).fetchall()
         items=[]
         for values in rows:
-            item=dict(zip(("id","title","detail","kind","condition","when","date","dateRole","done"),values))
-            item["done"]=bool(item["done"])
+            item=dict(zip(("id","title","detail","kind","condition","when","date","dateRole","done","clock","location",
+                           "previousSchedule","change","cancelled","needsReview","revision","bucket"),values))
+            for flag in ('done','cancelled','needsReview'):
+                item[flag]=bool(item[flag])
             ev=conn.execute("SELECT e.id,e.source,"+group_sql+""",e.title,e.body,e.shown,e.received,e.method,e.link
                        FROM checklist_refs r JOIN entries e ON e.id=r.entry_id WHERE r.item_id=?
                        ORDER BY CASE e.method WHEN 'reviewed' THEN 0 ELSE 1 END,e.received DESC,e.id DESC""",(item["id"],))
