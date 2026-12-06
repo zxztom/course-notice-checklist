@@ -63,8 +63,11 @@ h1 { font-size: clamp(27px, 5vw, 43px); font-weight: 750; letter-spacing: -.035e
 .side-head, .source-list > div { justify-content: space-between; }
 .side h2 { font-size: 16px; }
 .source-list { margin: 10px 0 0; }
-.source-list > div { padding: 11px 0; border-bottom: 1px solid #eae8df; font-size: 13px; }
+.source-list > div { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 11px 0; border-bottom: 1px solid #eae8df; font-size: 13px; }
 .source-list dd { margin: 0; color: var(--muted); text-align: right; }
+.source-list .source-time, .source-list .source-issue, .source-list .source-fix { grid-column: 1 / -1; margin-left: 37px; text-align: left; font-size: 12px; line-height: 1.5; }
+.source-list .source-issue { color: #754631; overflow-wrap: anywhere; }
+.source-fix .link { font-size: 12px; padding: 0; }
 .source-icon { display: inline-grid; width: 29px; height: 29px; place-items: center; flex: 0 0 auto; border-radius: 8px; font-size: 12px; font-weight: 760; }
 .wechat { background: #e1efe3; color: #255640; }
 .study { background: #e7ecfa; color: #365693; }
@@ -74,6 +77,7 @@ h1 { font-size: clamp(27px, 5vw, 43px); font-weight: 750; letter-spacing: -.035e
 .feed { display: grid; gap: 12px; }
 .feed-section { display: grid; gap: 9px; }
 .feed-section > h2 { font-size: 15px; margin: 3px 0; display: flex; align-items: center; gap: 8px; }
+.feed-section > h2.overdue { color: #89523b; }
 .feed-section > h2 small { color: var(--muted); font-size: 12px; font-weight: 500; }
 .card { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 11px; padding: 15px 17px; }
 .card.archive { display: block; }
@@ -83,9 +87,13 @@ h1 { font-size: clamp(27px, 5vw, 43px); font-weight: 750; letter-spacing: -.035e
 .card.done h3 { color: var(--muted); }
 input[type="checkbox"] { width: 17px; height: 17px; margin: 3px 0 0; accent-color: var(--green); }
 .card .link { text-align: left; }
+.restore { align-self: start; white-space: nowrap; }
+.card .prior-schedule { color: #81533b; }
+.card .task-location, .card .task-reminder { color: #365e4b; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 5px 0; }
 .chip { display: inline-block; padding: 3px 7px; border-radius: 5px; font-size: 12px; line-height: 1.45; color: #41584c; background: #ecf1e7; }
 .chip.time { color: #614b26; background: #f6ebd2; }
+.chip.changed { color: #783f2e; background: #f9e9dc; }
 .meta { color: var(--muted); font-size: 12px; margin-top: 8px; overflow-wrap: anywhere; }
 details { margin-top: 8px; font-size: 13px; color: var(--muted); }
 summary { cursor: pointer; }
@@ -96,6 +104,7 @@ summary { cursor: pointer; }
 .pagination { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 20px; font-size: 13px; color: var(--muted); }
 .settings { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 17px; align-items: start; }
 .box { padding: 22px 23px; }
+.box { scroll-margin-top: 14px; }
 .box-head { align-items: flex-start; gap: 11px; margin-bottom: 18px; }
 .box-head h2 { font-size: 19px; color: var(--ink); margin-bottom: 2px; }
 .box-head .source-icon { margin-top: 2px; width: 34px; height: 34px; }
@@ -108,10 +117,13 @@ summary { cursor: pointer; }
 .opt-in input { flex: 0 0 auto; }
 .opt-in small { display: block; margin-top: 3px; line-height: 1.5; color: var(--muted); font-size: 12px; }
 .actions { flex-wrap: wrap; }
+.provider-presets { margin-bottom: 14px; }
 .feedback:empty { display: none; }
 .feedback, .help { margin-top: 10px; }
 .feedback.error { color: #922e2c; }
 .connection { color: var(--muted); padding: 16px 0; font-size: 14px; }
+.undo-bar { position: fixed; z-index: 2; bottom: 20px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 12px; padding: 9px 10px 9px 15px; background: var(--deep); color: var(--paper); border-radius: 12px; box-shadow: 0 8px 28px #172b3050; font-size: 14px; }
+.undo-bar .button { background: var(--accent); color: var(--deep); flex-shrink: 0; }
 @media(max-width: 850px) {
   .top-inner, main { width: min(100% - 36px,1120px); }
   .layout { grid-template-columns: minmax(0,1fr) 215px; gap: 13px; }

@@ -39,7 +39,7 @@
           <div class="filters">
             <nav id="states" class="segments" aria-label="清单状态">
               <button type="button" data-state="open" aria-pressed="true">待处理</button>
-              <button type="button" data-state="done" aria-pressed="false">已勾选</button>
+              <button type="button" data-state="done" aria-pressed="false">已完成 · 可恢复</button>
             </nav>
             <select id="source" aria-label="消息来源"><option value="all">全部来源</option><option value="wechat">微信</option><option value="chaoxing">学习通</option></select>
             <select id="group" aria-label="微信群"><option value="">全部群</option></select>
@@ -55,11 +55,10 @@
         <aside class="side" aria-label="来源概览">
           <div class="side-head"><h2>来源概览</h2><button type="button" class="link" data-page="settings">管理</button></div>
           <dl class="source-list">
-            <div><dt><span class="source-icon wechat">微</span>微信群</dt><dd id="wx-summary"></dd></div>
-            <div><dt><span class="source-icon study">学</span>学习通</dt><dd id="study-summary"></dd></div>
-            <div><dt><span class="source-icon model">AI</span>AI 整理</dt><dd id="ai-summary"></dd></div>
+            <div><dt><span class="source-icon wechat">微</span>微信群</dt><dd id="wx-summary"></dd><dd id="wx-sync" class="source-time"></dd><dd id="wx-issue" class="source-issue" hidden></dd><dd class="source-fix"><button type="button" class="link" id="wx-fix" data-setting="wx-title" hidden>检查微信来源</button></dd></div>
+            <div><dt><span class="source-icon study">学</span>学习通</dt><dd id="study-summary"></dd><dd id="study-sync" class="source-time"></dd><dd id="study-issue" class="source-issue" hidden></dd><dd class="source-fix"><button type="button" class="link" id="study-fix" data-setting="study-title" hidden>连接学习通</button></dd></div>
+            <div><dt><span class="source-icon model">AI</span>AI 整理</dt><dd id="ai-summary"></dd><dd id="ai-sync" class="source-time"></dd><dd id="ai-issue" class="source-issue" hidden></dd><dd class="source-fix"><button type="button" class="link" id="ai-fix" data-setting="ai-title" hidden>检查 AI 设置</button></dd></div>
           </dl>
-          <p id="review-time" class="side-foot"></p>
         </aside>
       </div>
 
@@ -67,6 +66,7 @@
         <section class="box" aria-labelledby="ai-title">
           <div class="box-head"><span class="source-icon model">AI</span><div><h2 id="ai-title">AI 接口</h2><p>连接支持 OpenAI Chat Completions 的服务。</p></div></div>
           <form id="provider-form">
+            <div class="actions provider-presets"><button id="ecnu-preset" type="button" class="button secondary">选用华师大 ChatECNU</button><a class="link" href="https://aiconsole.ecnu.edu.cn/#/api-key" target="_blank" rel="noreferrer">申请个人令牌</a></div>
             <label class="field" for="base-url">接口地址<input id="base-url" type="text" maxlength="500" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1" required></label>
             <div class="fieldpair">
               <label class="field" for="model-id">模型 ID<input id="model-id" type="text" maxlength="160" spellcheck="false" autocomplete="off" placeholder="填写服务商给出的模型 ID" required></label>
@@ -91,6 +91,7 @@
         <section class="box" aria-labelledby="study-title">
           <div class="box-head"><span class="source-icon study">学</span><div><h2 id="study-title">学习通</h2><p id="study-detail">用学习通手机 App 扫码登录，看到收件箱后点「转入后台」。</p></div></div>
           <div class="actions"><button id="study-connect" type="button" class="button primary">连接学习通</button><button id="study-stop" type="button" class="button secondary">停止同步</button></div>
+          <p class="help">如需在掉登录后自动填写，打开连接窗口，在窗口顶栏选「记住密码」。</p>
           <p id="study-feedback" class="feedback" role="status"></p>
         </section>
 
@@ -100,9 +101,16 @@
           <div class="actions"><button id="stop" type="button" class="button secondary">退出本次后台</button></div>
           <p id="background-feedback" class="feedback" role="status"></p>
         </section>
+        <section class="box reminder-settings" aria-labelledby="reminder-title">
+          <div class="box-head"><span class="source-icon gear" aria-hidden="true">◷</span><div><h2 id="reminder-title">电脑弹窗提醒</h2><p>按任务时间自动安排。截止型一般提前一天和两小时，活动一般提前两小时和半小时。只有日期时，在前一天傍晚和当天早上提醒。</p></div></div>
+          <label class="opt-in"><input id="desktop-reminders" type="checkbox"><span><strong>开启电脑弹窗提醒</strong><small>北京时间 22:00 至 08:00 静默。已完成、已取消和时间待确认的事项不弹窗。</small></span></label>
+          <div class="actions"><button id="test-reminder" type="button" class="button secondary">试弹一条提醒</button></div>
+          <p id="reminder-feedback" class="feedback" role="status"></p>
+        </section>
       </div>
     </div>
     <p id="connection" class="connection" role="status">正在连接本机收件箱…</p>
   </main>
+  <div id="undo-bar" class="undo-bar" hidden><span id="undo-message" role="status"></span><button id="undo-done" type="button" class="button" hidden>撤销勾选</button></div>
 </body>
 </html>
