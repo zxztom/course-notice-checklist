@@ -235,16 +235,21 @@ def paths():
     return local/'CampusClassChecklistMechanics', local/'CampusClassChecklist'/'mechanics-homework.json'
 
 
-def main():
-    private,bridge=paths()
-    document=json.loads(sys.stdin.buffer.read(65537).decode('utf-8'))
-    if not isinstance(document,dict) or document.get('online') is not True:
-        raise Skip('当前离线。已保留上次的作业档案。')
+def load_scope():
     scope=json.loads(Path(__file__).with_name('course.json').read_text(encoding='utf-8-sig'))
     for key in ('course','teacher'):
         scope[key]=normalized(scope[key])
     for notice in scope['verified']:
         notice['title']=normalized(notice['title'])
+    return scope
+
+
+def main():
+    private,bridge=paths()
+    document=json.loads(sys.stdin.buffer.read(65537).decode('utf-8'))
+    if not isinstance(document,dict) or document.get('online') is not True:
+        raise Skip('当前离线。已保留上次的作业档案。')
+    scope=load_scope()
     event=extract(scope,document)
     sidecar=private/'archive-state.json'
     scope_id=fingerprint([scope['course'],scope['teacher']])
