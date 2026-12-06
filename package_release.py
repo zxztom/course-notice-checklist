@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT=Path(__file__).resolve().parent
 RUNTIME_SHA='90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
-FILES=('课讯清单.exe','使用说明.txt','inbox.pyw','provider.py','ai_checklist.py','checklist.py','feed_query.py',
+FILES=('课讯清单.exe','使用说明.txt','inbox.pyw','provider.py','ai_checklist.py','checklist.py','reminders.py','feed_query.py',
        'web/index.html','web/app.css','web/app.js','web/icon.ico','web/icon.png','capture/WeChatCapture.exe','toasts/ToastSource.exe',
        'study/StudyInbox.exe','study/Microsoft.Web.WebView2.Core.dll','study/Microsoft.Web.WebView2.WinForms.dll',
        'study/WebView2Loader.dll','study/LICENSE.txt','study/NOTICE.txt')

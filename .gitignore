@@ -6,5 +6,6 @@ __pycache__/
 *.dll
 *.sqlite3*
 *.key
+*.dpapi
 .env
 .env.*
