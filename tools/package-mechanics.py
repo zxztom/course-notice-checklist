@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT=Path(__file__).resolve().parents[1]
 FOLDER='课讯清单-力学联动'
 RUNTIME_SHA='90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
-APP=('课讯清单-力学联动.exe','archive.py','detail.js','course.json','使用说明.txt')
+APP=('课讯清单-力学联动.exe','archive.py','chatecnu.py','detail.js','course.json','使用说明.txt')
 WEBVIEW=('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','LICENSE.txt','NOTICE.txt')
 
 
@@ -20,13 +20,14 @@ def package(output,runtime):
         for directory,files in [('mechanics',APP),('study',WEBVIEW)]:
             for name in files:
                 result.write(ROOT/'src'/directory/name,f'{FOLDER}/{name}')
+        result.write(ROOT/'src'/'provider.py',f'{FOLDER}/provider.py')
         with ZipFile(runtime) as original:
             for name in original.namelist():
                 if not name or '/' in name or '\\' in name or name in ('.','..'):
                     raise ValueError('Unexpected path in the verified runtime.')
                 if name!='python314._pth':
                     result.writestr(f'{FOLDER}/runtime/{name}',original.read(name))
-        result.writestr(f'{FOLDER}/runtime/python314._pth',b'python314.zip\n.\n')
+        result.writestr(f'{FOLDER}/runtime/python314._pth',b'python314.zip\n.\n..\n')
     with ZipFile(output) as result:
         assert result.testzip() is None
         return len(result.namelist())

@@ -15,5 +15,5 @@ $refs=@('System.Drawing.dll','System.Windows.Forms.dll','System.Web.Extensions.d
 $webRefs=$web | ForEach-Object {'/r:'+(Join-Path $study $_)}
 $icon=Join-Path $repo 'src/web/icon.ico'
 $exe=Join-Path $mechanics '课讯清单-力学联动.exe'
-& (Join-Path $framework 'csc.exe') /nologo /optimize+ /target:winexe /platform:x64 /codepage:65001 $refs $webRefs "/win32icon:$icon" "/out:$exe" (Join-Path $mechanics 'MechanicsWindow.cs')
+& (Join-Path $framework 'csc.exe') /nologo /optimize+ /target:winexe /platform:x64 /codepage:65001 $refs $webRefs "/win32icon:$icon" "/out:$exe" (Join-Path $mechanics 'MechanicsWindow.cs') (Join-Path $mechanics 'ChatEcnuDialogs.cs')
 if($LASTEXITCODE -ne 0){throw 'Mechanics bridge build failed.'}

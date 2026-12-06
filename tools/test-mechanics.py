@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix='mechanics-test-') as temporary, ZipFile
     assert zip_file.testzip() is None
     names=zip_file.namelist()
     assert all('/runtime/' in name or name.split('/')[-1] in {
-        '课讯清单-力学联动.exe','archive.py','course.json','detail.js','使用说明.txt',
+        '课讯清单-力学联动.exe','archive.py','chatecnu.py','provider.py','course.json','detail.js','使用说明.txt',
         'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll','LICENSE.txt','NOTICE.txt',
     } for name in names)
     zip_file.extractall(temporary)
