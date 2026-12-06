@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f2e9">
+  <title>课讯清单</title>
+  <link rel="icon" href="/icon.ico" sizes="any">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>课讯清单</span></div>
+      <nav class="nav" aria-label="主导航">
+        <button type="button" data-page="tasks" aria-current="page">清单</button>
+        <button type="button" data-page="archive">原始通知</button>
+        <button type="button" data-page="settings">设置</button>
+      </nav>
+      <span class="local"><i aria-hidden="true"></i>本机收件箱</span>
+    </div>
+  </header>
+  <main>
+    <section id="unlock" class="box" hidden>
+      <h1>打开课讯清单</h1>
+      <p>双击解压目录里的「课讯清单.exe」，即可进入自己的清单。</p>
+    </section>
+
+    <div id="workspace" hidden>
+      <section id="hero" class="hero" aria-labelledby="heading">
+        <div><p id="today" class="eyebrow"></p><h1 id="heading">我的清单</h1>
+          <p id="summary" class="hero-note" role="status"></p></div>
+        <button id="run" class="button hero-action" type="button">立即检查</button>
+      </section>
+
+      <div id="lists" class="layout">
+        <section aria-label="通知和任务">
+          <div class="filters">
+            <nav id="states" class="segments" aria-label="清单状态">
+              <button type="button" data-state="open" aria-pressed="true">待处理</button>
+              <button type="button" data-state="done" aria-pressed="false">已勾选</button>
+            </nav>
+            <select id="source" aria-label="消息来源"><option value="all">全部来源</option><option value="wechat">微信</option><option value="chaoxing">学习通</option></select>
+            <select id="group" aria-label="微信群"><option value="">全部群</option></select>
+            <input id="query" type="search" placeholder="搜索" aria-label="搜索当前页面">
+          </div>
+          <div id="feed" class="feed"></div>
+          <nav id="pages" class="pagination" aria-label="分页" hidden>
+            <button id="previous" type="button" class="button secondary">上一页</button>
+            <span id="page-label"></span>
+            <button id="next" type="button" class="button secondary">下一页</button>
+          </nav>
+        </section>
+        <aside class="side" aria-label="来源概览">
+          <div class="side-head"><h2>来源概览</h2><button type="button" class="link" data-page="settings">管理</button></div>
+          <dl class="source-list">
+            <div><dt><span class="source-icon wechat">微</span>微信群</dt><dd id="wx-summary"></dd></div>
+            <div><dt><span class="source-icon study">学</span>学习通</dt><dd id="study-summary"></dd></div>
+            <div><dt><span class="source-icon model">AI</span>AI 整理</dt><dd id="ai-summary"></dd></div>
+          </dl>
+          <p id="review-time" class="side-foot"></p>
+        </aside>
+      </div>
+
+      <div id="settings" class="settings" hidden>
+        <section class="box" aria-labelledby="ai-title">
+          <div class="box-head"><span class="source-icon model">AI</span><div><h2 id="ai-title">AI 接口</h2><p>连接支持 OpenAI Chat Completions 的服务。</p></div></div>
+          <form id="provider-form">
+            <label class="field" for="base-url">接口地址<input id="base-url" type="text" maxlength="500" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1" required></label>
+            <div class="fieldpair">
+              <label class="field" for="model-id">模型 ID<input id="model-id" type="text" maxlength="160" spellcheck="false" autocomplete="off" placeholder="填写服务商给出的模型 ID" required></label>
+              <label class="field" for="api-key">API 密钥<input id="api-key" type="password" maxlength="1024" autocomplete="new-password" placeholder="粘贴你自己的 API 密钥"></label>
+            </div>
+            <label class="opt-in"><input id="enable-ai" type="checkbox"><span><strong>允许每小时整理新通知</strong><small>开启后会向该接口发送新通知文字和用于合并的清单摘要。连接测试只发示例。</small></span></label>
+            <div class="actions"><button id="save-api" type="submit" class="button primary">保存设置</button><button id="test-api" type="button" class="button secondary">测试连接</button><button id="forget-api" type="button" class="link quiet" hidden>清除接口与密钥</button></div>
+            <p id="api-feedback" class="feedback" role="status"></p>
+          </form>
+        </section>
+
+        <section class="box" aria-labelledby="wx-title">
+          <div class="box-head"><span class="source-icon wechat">微</span><div><h2 id="wx-title">微信群</h2><p>填写微信里显示的完整群名，每行一个，最多 24 个。</p></div></div>
+          <form id="groups-form">
+            <label class="field" for="group-names">群名列表<textarea id="group-names" rows="5" spellcheck="false" placeholder="例如：高等数学课程群"></textarea></label>
+            <div class="actions"><button type="submit" class="button primary">保存群聊</button><button id="toast-access" type="button" class="button secondary" hidden>开启系统通知读取</button></div>
+            <p id="groups-feedback" class="feedback" role="status"></p>
+          </form>
+          <p id="capture-detail" class="help">可把要识别的群窗口留在最新消息处。</p>
+        </section>
+
+        <section class="box" aria-labelledby="study-title">
+          <div class="box-head"><span class="source-icon study">学</span><div><h2 id="study-title">学习通</h2><p id="study-detail">用学习通手机 App 扫码登录，看到收件箱后点「转入后台」。</p></div></div>
+          <div class="actions"><button id="study-connect" type="button" class="button primary">连接学习通</button><button id="study-stop" type="button" class="button secondary">停止同步</button></div>
+          <p id="study-feedback" class="feedback" role="status"></p>
+        </section>
+
+        <section class="box" aria-labelledby="background-title">
+          <div class="box-head"><span class="source-icon gear" aria-hidden="true">◷</span><div><h2 id="background-title">后台更新</h2><p>每小时检查。学习通同步个人收件箱，作业提交状态仍需到课程页核对。微信只读取匹配的系统通知和可识别的群窗口。</p></div></div>
+          <label class="opt-in compact"><input id="autostart" type="checkbox"><span>登录 Windows 后自动运行</span></label>
+          <div class="actions"><button id="stop" type="button" class="button secondary">退出本次后台</button></div>
+          <p id="background-feedback" class="feedback" role="status"></p>
+        </section>
+      </div>
+    </div>
+    <p id="connection" class="connection" role="status">正在连接本机收件箱…</p>
+  </main>
+</body>
+</html>
