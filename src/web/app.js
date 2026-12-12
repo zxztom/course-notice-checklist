@@ -15,6 +15,66 @@ function node(tag, text = "", css = "") {
   return el;
 }
 
+// Inline SVG uses the packaged symbol sheet. Never turn a notification into HTML.
+function icon(name) {
+  const ns="http://www.w3.org/2000/svg";
+  const svg=document.createElementNS(ns,"svg"), use=document.createElementNS(ns,"use");
+  svg.setAttribute("class","ic");
+  svg.setAttribute("aria-hidden","true");
+  use.setAttribute("href","#i-"+name);
+  svg.append(use);
+  return svg;
+}
+
+function hasFilters() {
+  return Boolean(byId("query").value || byId("source").value!=="all" || byId("group").value);
+}
+
+function resetFilters() {
+  clearTimeout(queryTimer);
+  byId("query").value="";
+  byId("source").value="all";
+  byId("group").value="";
+  index=1;
+  refresh();
+}
+
+const smallScreen=matchMedia("(max-width: 850px)");
+function showSources(open) {
+  byId("sources-toggle").setAttribute("aria-expanded",String(open));
+  byId("sources-list").hidden=!open;
+}
+showSources(!smallScreen.matches);
+smallScreen.addEventListener("change",()=>showSources(!smallScreen.matches));
+byId("sources-toggle").onclick=()=>showSources(byId("sources-list").hidden);
+byId("clear-filters").onclick=resetFilters;
+document.addEventListener("keydown",event=>{
+  if (event.isComposing || event.ctrlKey || event.altKey || event.metaKey ||
+      byId("workspace").hidden || page==="settings") return;
+  if (event.key==="/" && !event.target.closest("input,textarea,select,button,[contenteditable]")) {
+    event.preventDefault();
+    byId("query").focus();
+  }
+});
+
+let navFrame=0;
+function markSetting() {
+  if (page!=="settings" || navFrame) return;
+  navFrame=requestAnimationFrame(()=>{
+    navFrame=0;
+    const headings=[...document.querySelectorAll(".settings .box h2")];
+    if (!headings.length) return;
+    const bottom=window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-4;
+    const current=bottom ? headings.at(-1) : headings.filter(h=>h.getBoundingClientRect().top<=150).at(-1) || headings[0];
+    document.querySelectorAll(".settings-nav button").forEach(b=>{
+      if (b.dataset.setting===current.id) b.setAttribute("aria-current","location");
+      else b.removeAttribute("aria-current");
+    });
+  });
+}
+window.addEventListener("scroll",markSetting,{passive:true});
+window.addEventListener("resize",markSetting);
+
 async function api(path, data) {
   const response = await fetch(path, {
     method: data === undefined ? "GET" : "POST",
@@ -49,7 +109,13 @@ function refreshSoon() {
 
 function go(next) {
   if (next !== page) {
+    clearTimeout(queryTimer);
+    byId("feed").replaceChildren();
+    byId("pages").hidden=true;
+    byId("summary").textContent="";
     page = next;
+    if (smallScreen.matches) showSources(false);
+    window.scrollTo({top:0,behavior:"instant"});
     index = 1;
     byId("query").value = "";
     byId("source").value = "all";
@@ -62,7 +128,9 @@ function go(next) {
   byId("heading").textContent = {tasks:"我的清单",archive:"原始通知",settings:"来源与设置"}[page];
   byId("lists").hidden = page === "settings";
   byId("settings").hidden = page !== "settings";
+  byId("query").placeholder = page === "archive" ? "搜索原始通知" : "搜索事项";
   byId("states").hidden = page !== "tasks";
+  markSetting();
   refresh();
 }
 
@@ -72,6 +140,7 @@ function meta(source, group, when) {
 
 function renderEvidence(row) {
   const details = node("details");
+  details.dataset.id=String(row.id);
   details.append(node("summary", "查看来源" + (row.evidence.length > 1 ? `（${row.evidence.length} 条）` : "")));
   for (const e of row.evidence) {
     const entry = node("div", "", "evidence");
@@ -105,8 +174,13 @@ async function toggleDone(id,done,revision) {
 
 function card(row, archive) {
   const article=node("article","",archive ? "card archive" : "card" + (row.done ? " done" : ""));
+  article.dataset.source=row.source;
+  article.dataset.bucket=String(row.bucket ?? "");
+  article.dataset.id=String(row.id);
   if (archive) {
-    article.append(node("h3",row.title),node("div",meta(row.source,row.group_name,row.shown || timeText(row.received)),"meta"));
+    const head=node("div","","archive-head");
+    head.append(node("span",meta(row.source,row.group_name,""),"origin"),node("span",row.shown || timeText(row.received),"archive-date"));
+    article.append(head,node("h3",row.title));
     if (row.body && row.body !== row.title) article.append(node("p",row.body));
     return article;
   }
@@ -123,20 +197,41 @@ function card(row, archive) {
     catch (error) { if(error.status===409) await refresh(); toggle.checked = row.done; feedback("connection",error.message,true); byId("connection").hidden=false; }
     finally { toggle.disabled = false; }
   });
-  const content=node("div");
-  content.append(node("h3",row.title));
+  const content=node("div","","card-body");
+  const head=node("div","","card-head");
+  head.append(node("h3",row.title));
+  if (row.when) {
+    const when=node("span",row.when,"task-time");
+    when.prepend(icon("clock"));
+    head.append(when);
+  }
+  content.append(head);
   const chips=node("div","","chips");
   if (row.needsReview) chips.append(node("span","需复核","chip changed"));
   if (row.cancelled) chips.append(node("span","已取消","chip changed"));
   else if (row.change) chips.append(node("span","安排有变","chip changed"));
-  if (row.when) chips.append(node("span",row.when,"chip time"));
+  if (row.done && row.needsReview) chips.append(node("span","此前已完成","chip"));
   if (row.condition) chips.append(node("span",row.condition,"chip"));
   if (chips.childNodes.length) content.append(chips);
   if (row.previousSchedule) content.append(node("p","原安排 · "+row.previousSchedule,"prior-schedule"));
   if (row.detail) content.append(node("p",row.detail));
-  if (row.location) content.append(node("p","地点或入口 · "+row.location,"task-location"));
-  if (row.nextReminder) content.append(node("p","下次弹窗 · "+timeText(row.nextReminder),"task-reminder"));
-  content.append(node("div",meta(row.source,row.group,""),"meta"));
+  if (row.location || row.nextReminder) {
+    const extras=node("div","","extras");
+    if (row.location) {
+      const location=node("p","地点或入口 · "+row.location,"task-location");
+      location.prepend(icon("place"));
+      extras.append(location);
+    }
+    if (row.nextReminder) {
+      const reminder=node("p","下次弹窗 · "+timeText(row.nextReminder),"task-reminder");
+      reminder.prepend(icon("bell"));
+      extras.append(reminder);
+    }
+    content.append(extras);
+  }
+  const footer=node("div","","card-foot");
+  footer.append(node("span",meta(row.source,row.group,""),"origin"));
+  if (controlButton) footer.append(toggle);
   if (row.needsReview) {
     const confirm=node("button","确认已看过变更","link");
     confirm.type="button";
@@ -146,21 +241,39 @@ function card(row, archive) {
       catch(error) {await refresh();feedback("connection",error.message,true);byId("connection").hidden=false;}
       finally {confirm.disabled=false;}
     };
-    content.append(confirm);
+    footer.append(confirm);
   }
-  if (row.evidence?.length) content.append(renderEvidence(row));
-  article.append(toggle,content);
+  content.append(footer);
+  if (row.evidence?.length) {
+    const details=renderEvidence(row);
+    details.querySelector("summary").prepend(icon("chev"));
+    content.append(details);
+  }
+  if (controlButton) {
+    const glyph=node("span","",row.done ? "indicator is-done" : "indicator");
+    glyph.append(icon(row.done ? "tick" : "archive"));
+    article.append(glyph);
+  } else article.append(toggle);
+  article.append(content);
   return article;
 }
 
 function renderRows(result) {
   const feed=byId("feed"), archive=page === "archive";
   const rows=archive ? result.entries : result.items;
+  const expanded=new Set([...feed.querySelectorAll("details[open]")].map(d=>d.dataset.id));
+  const active=document.activeElement, focused=feed.contains(active) && active.closest(".card");
+  const focusId=focused && focused.dataset.id;
+  byId("clear-filters").hidden=!hasFilters();
+  if (!archive) {
+    byId("open-count").textContent=result.counts?.open ?? "";
+    byId("done-count").textContent=result.counts?.done ?? "";
+  }
   if (!rows.length) {
     let title="没有匹配的事项", detail="换一个来源或关键词试试。", buttonText="";
-    if (!byId("query").value && byId("source").value==="all" && !byId("group").value) {
+    if (!hasFilters()) {
       if (!archive && view === "done") { title="还没有完成记录"; detail="勾选后的事项会留在这里，随时可以恢复到待处理。"; }
-      else if (!overview.groups.length && !overview.channels.some(c=>c.channel==="study" && c.status==="ok")) {
+      else if (!overview.archiveCount && !overview.groups.length && !overview.channels.some(c=>c.channel==="study" && ["ok","empty","reconnecting"].includes(c.status))) {
         title="添加你的第一个来源";
         detail="先填写微信群名，或者登录学习通。设置自己的 AI 接口后，新通知就能整理成清单。";
         buttonText="打开设置";
@@ -174,10 +287,16 @@ function renderRows(result) {
       }
     }
     const empty=node("div","","empty");
-    empty.append(node("h2",title),node("p",detail));
+    empty.append(byId("empty-illustration").content.cloneNode(true),node("h2",title),node("p",detail));
     if (buttonText) {
       const button=node("button",buttonText,"button primary");
       button.onclick=()=>go("settings");
+      empty.append(button);
+    }
+    if (hasFilters()) {
+      const button=node("button","显示全部","button secondary");
+      button.type="button";
+      button.onclick=resetFilters;
       empty.append(button);
     }
     feed.replaceChildren(empty);
@@ -192,10 +311,20 @@ function renderRows(result) {
       if (!group.length) continue;
       const section=node("section","","feed-section");
       const title=node("h2",label,bucket===2 ? "overdue" : "");
+      section.dataset.bucket=String(bucket);
+      const count=node("small",String(group.length));
+      count.setAttribute("aria-label","本页 "+group.length+" 项");
+      if (pageCount>1) count.textContent="本页 "+group.length;
+      title.append(count);
       section.append(title,...group.map(row=>card(row,false)));
       fragment.append(section);
     }
     feed.replaceChildren(fragment);
+  }
+  feed.querySelectorAll("details").forEach(d=>{d.open=expanded.has(d.dataset.id);});
+  if (focusId && active.matches("summary")) {
+    const current=[...feed.querySelectorAll(".card")].find(c=>c.dataset.id===focusId);
+    current?.querySelector("summary")?.focus({preventScroll:true});
   }
   byId("pages").hidden=pageCount===1;
   byId("previous").disabled=index===1;
@@ -205,6 +334,8 @@ function renderRows(result) {
 
 function sourceHealth(prefix, title, lastGood, issue="", fix=false) {
   byId(prefix+"-summary").textContent=title;
+  const source=byId(prefix+"-summary").parentElement;
+  source.classList.toggle("has-issue",Boolean(issue || fix));
   const last=timeText(lastGood);
   byId(prefix+"-sync").textContent=last ? "上次成功 · "+last : "暂无成功记录";
   byId(prefix+"-issue").textContent=issue;
@@ -251,9 +382,14 @@ function showOverview(data, result) {
   select.replaceChildren(new Option("全部群",""),...names.map(n=>new Option(n,n)));
   if (names.includes(selected)) select.value=selected;
   select.hidden=!names.length || byId("source").value==="chaoxing";
+  const issues=document.querySelectorAll(".source-list .has-issue").length;
+  byId("issue-count").hidden=!issues;
+  byId("issue-count").textContent=issues+" 项需留意";
+  byId("sources").hidden=false;
   const pending=data.aiReview.pending;
   let summary=page==="tasks" ? (view==="open" ? `待处理 ${result.total} 项` : `已完成 ${result.total} 项 · 可恢复`) : page==="archive" ? `已收录 ${result.total} 条通知` : "管理 AI 接口、消息来源和提醒";
   if (page!=="settings") summary += pending ? ` · ${pending} 条待 AI 整理` : ` · ${provider.enabled ? "每小时更新" : "AI "+aiMessage}`;
+  if (hasFilters() && page!=="settings") summary="筛选结果 · "+summary;
   byId("summary").textContent=summary;
   if (channel.ai?.status==="error" && !byId("api-feedback").textContent) feedback("api-feedback",channel.ai.detail,true);
 }
@@ -278,6 +414,7 @@ async function refresh() {
   } catch (error) {
     if (latest!==requestId) return;
     if ([401,403].includes(error.status)) {
+      byId("sources").hidden=true;
       byId("unlock").hidden=false;
       byId("workspace").hidden=true;
       byId("connection").hidden=true;
@@ -312,23 +449,34 @@ async function modelAction(action) {
 
 document.querySelectorAll("[data-page]").forEach(button=>button.onclick=()=>go(button.dataset.page));
 document.querySelectorAll("[data-setting]").forEach(button=>button.onclick=()=>{
-  go("settings");
+  if (page!=="settings") go("settings");
   const heading=byId(button.dataset.setting);
   heading.tabIndex=-1;
   heading.focus({preventScroll:true});
   heading.closest(".box").scrollIntoView({block:"start"});
 });
 document.querySelectorAll("[data-state]").forEach(button=>button.onclick=()=>{
+  if (view===button.dataset.state) return;
   view=button.dataset.state;
   index=1;
+  byId("feed").replaceChildren();
   document.querySelectorAll("[data-state]").forEach(tab=>tab.setAttribute("aria-pressed",String(tab===button)));
   refresh();
 });
 byId("source").onchange=()=>{if (byId("source").value==="chaoxing") byId("group").value="";index=1;refresh();};
 byId("group").onchange=()=>{index=1;refresh();};
-byId("query").oninput=()=>{clearTimeout(queryTimer);index=1;queryTimer=setTimeout(refresh,180);};
-byId("previous").onclick=()=>{index=Math.max(1,index-1);refresh();};
-byId("next").onclick=()=>{index=Math.min(pageCount,index+1);refresh();};
+byId("query").oninput=()=>{
+  clearTimeout(queryTimer); index=1; ++requestId;
+  byId("clear-filters").hidden=!hasFilters();
+  queryTimer=setTimeout(refresh,180);
+};
+async function changePage(offset) {
+  index=Math.min(pageCount,Math.max(1,index+offset));
+  await refresh();
+  byId("lists").scrollIntoView({block:"start"});
+}
+byId("previous").onclick=()=>changePage(-1);
+byId("next").onclick=()=>changePage(1);
 byId("provider-form").oninput=()=>{providerEdited=true;};
 byId("ecnu-preset").onclick=()=>{
   providerEdited=true;
@@ -397,11 +545,15 @@ byId("undo-done").onclick=async event=>{
   finally {button.disabled=false;}
 };
 byId("run").onclick=async()=>{
+  const button=byId("run");
+  button.disabled=true;
+  button.setAttribute("aria-busy","true");
   try {await api("/api/check",{});byId("summary").textContent="正在检查已连接的来源…";refreshSoon();}
   catch(error) {byId("summary").textContent=error.message;}
+  finally {button.disabled=false;button.removeAttribute("aria-busy");}
 };
 byId("stop").onclick=async()=>{
-  try {await api("/api/stop",{});stopped=true;byId("workspace").hidden=true;byId("connection").hidden=false;feedback("connection","后台已退出。再次双击「课讯清单.exe」即可打开。");}
+  try {await api("/api/stop",{});stopped=true;byId("sources").hidden=true;byId("workspace").hidden=true;byId("connection").hidden=false;feedback("connection","后台已退出。再次双击「课讯清单.exe」即可打开。");}
   catch(error) {feedback("background-feedback",error.message,true);}
 };
 
